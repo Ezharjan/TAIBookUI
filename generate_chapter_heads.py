@@ -41,10 +41,11 @@ AI_ACCENT = "#00bcd4"   # Cyan Accent     (aiaccent)
 AI_GRAY   = "#455a64"   # Blue-Gray
 
 # -- Dimensions -----------------------------------------------------------
-# Text width on A4 with inner=32mm, outer=24mm -> 154mm ~ 6.06in.
-# We generate slightly wider (6.3in) so LaTeX scaling is clean.
-HEADER_WIDTH  = 6.3     # inches
-HEADER_HEIGHT = 1.0     # inches  (~2.54 cm)
+# Full paper width for IngramSpark 7.5" x 9.25" trim size.
+# The banner spans the entire page width (edge-to-edge) for an elegant
+# full-bleed chapter opener.  LaTeX uses negative margins to position it.
+HEADER_WIDTH  = 7.50    # inches  (= paper width, full bleed)
+HEADER_HEIGHT = 1.2     # inches  (~3.05 cm, slightly taller for elegance)
 DPI = 300
 
 

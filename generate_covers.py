@@ -345,7 +345,7 @@ def lay_back(ax, x0, y0, w, h, *, blurb, rasterize=False):
     T(ax, cx, y0+h*0.915, "Mathematical Foundations of Trustworthy AI",
       size=w*1.75, color=INK_DEEP, style="italic")
     hairline(ax, x0+w*0.22, x0+w*0.78, y0+h*0.888, color=INK_DEEP, alpha=0.45, lw=0.6)
-    draw_enneper_surface(ax, x0+w*0.65, y0+h*0.70, w*0.32,
+    draw_enneper_surface(ax, x0+w*0.65, y0+h*0.70, w*0.26,
                          alpha_front=0.96, alpha_back=0.45, tilt_deg=8.0,
                          rasterize=rasterize)
     lines = _wrap(blurb, width=52)
@@ -424,7 +424,7 @@ def make_print_cover(out_path, *, trim_w, trim_h, spine_w, bleed, seed,
       size=trim_w*1.75, color=INK_DEEP, style="italic")
     hairline(ax, bx+trim_w*0.22, bx+trim_w*0.78, y0+trim_h*0.888,
              color=INK_DEEP, alpha=0.45, lw=0.6)
-    draw_enneper_surface(ax, bx+trim_w*0.65, y0+trim_h*0.70, trim_w*0.32,
+    draw_enneper_surface(ax, bx+trim_w*0.65, y0+trim_h*0.70, trim_w*0.26,
                          alpha_front=0.96, alpha_back=0.45, tilt_deg=8.0,
                          rasterize=rasterize)
     lines = _wrap(blurb, width=52)
@@ -489,7 +489,7 @@ def _filesize_str(path):
 def main():
     p = argparse.ArgumentParser(
         description="Generate covers for 'Mathematical Foundations of Trustworthy AI'.")
-    p.add_argument("--trim", nargs=2, type=float, default=[8.27, 11.69], metavar=("W","H"))
+    p.add_argument("--trim", nargs=2, type=float, default=[7.50, 9.25], metavar=("W","H"))
     p.add_argument("--pages", type=int, default=520)
     p.add_argument("--paper-thickness", type=float, default=0.00225)
     p.add_argument("--bleed", type=float, default=0.125)
