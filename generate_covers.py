@@ -4,13 +4,14 @@ generate_covers.py
 Book cover generator for "Mathematical Foundations of Trustworthy AI".
 
 Outputs (all in the script's directory by default):
-    front_cover_raw.pdf   Raw front cover (full vector, archival quality)
-    back_cover_raw.pdf    Raw back cover
-    print_cover_raw.pdf   Raw full wrap-around (back | spine | front + bleed)
-    front_cover.pdf       Print-ready front cover (surfaces rasterised at 300 DPI)
-    back_cover.pdf        Print-ready back cover
-    print_cover.pdf       Print-ready full wrap-around
-    background.pdf        Title-page background for main.tex (sky + faint art)
+    front_cover_raw.pdf          Raw front cover (full vector, archival quality)
+    back_cover_raw.pdf           Raw back cover
+    print_cover_raw.pdf          Raw full wrap-around (back | spine | front + bleed)
+    front_cover.pdf              Print-ready front cover (surfaces rasterised at 300 DPI)
+    back_cover.pdf               Print-ready back cover
+    print_cover.pdf              Print-ready full wrap-around
+    print_cover_compatible.pdf   IngramSpark PDF/X-1a:2001 compliant cover (CMYK)
+    background.pdf               Title-page background for main.tex (sky + faint art)
 
 Raw PDFs keep full vector fidelity -- every polygon face is a separate PDF
 path object, giving lossless quality but large files.
@@ -21,14 +22,32 @@ while all text, hairlines, and trim guides remain as sharp, selectable
 vectors.  This gives a genuine size reduction suitable for IngramSpark / KDP
 submission without any loss in text quality.
 
+Dependencies:
+    pip install numpy matplotlib Pillow pikepdf
+
+    The PDF/X-1a compatible cover (print_cover_compatible.pdf) also requires
+    a CMYK ICC profile on the system.  Any ONE of these will work:
+
+    Windows:
+        - Ghostscript  (https://ghostscript.com — its installer places ICC
+          profiles under  C:\\Program Files\\gs\\gsX.XX\\iccprofiles\\)
+        - Any .icc file with CMYK colour space copied to
+          C:\\Windows\\System32\\spool\\drivers\\color\\
+
+    Linux / macOS:
+        - sudo apt install ghostscript          # Debian / Ubuntu
+        - sudo apt install icc-profiles-free    # alternative
+        - brew install ghostscript              # macOS
+
 Usage:
     python generate_covers.py            # raw + print-ready (6 covers + background)
     python generate_covers.py --raw      # raw only (3 covers + background)
-    python generate_covers.py --pages 540
+    python generate_covers.py --pages 365  # raw + print-ready with page-count dependent spine width
 """
 
 from __future__ import annotations
 import argparse
+import os
 from pathlib import Path
 
 import numpy as np
@@ -322,40 +341,110 @@ def _wrap(s, width=56):
 
 # -- Page layouts -----------------------------------------------------------
 
-def lay_front(ax, x0, y0, w, h, *, title_pre, title_main, subtitle, author,
-              rasterize=False):
-    cx = x0 + w/2.0
-    paint_sky(ax, x0, y0, w, h, seed=3)
-    T(ax, cx, y0+h*0.910, title_pre,
-      size=w*2.55, color=INK_DEEP, style="italic")
-    T(ax, cx, y0+h*0.840, title_main,
-      size=w*6.40, color=INK_DEEP, weight="bold")
-    hairline(ax, x0+w*0.32, x0+w*0.68, y0+h*0.778, color=INK_DEEP, alpha=0.60)
-    T(ax, cx, y0+h*0.754, subtitle,
-      size=w*1.65, color=INK_DEEP, style="italic")
-    draw_calabi_yau_surface(ax, cx, y0+h*0.40, w*0.40, tilt_deg=12.0,
-                            rasterize=rasterize)
-    T(ax, cx, y0+h*0.075, author,
-      size=w*2.05, color=INK_DEEP, weight="bold")
+# -- Shared face / spine renderers (single source of truth) -----------------
+#
+# All formats (standalone front, standalone back, wrap-around print covers,
+# and the PDF/X-1a compatible cover) render their front face / back face /
+# spine through THESE helpers.  This guarantees figures, positions, font
+# sizes, and patterns are identical across every PDF that the script emits.
+
+def _render_front_content(ax, x0, y0, w, h, *, title_pre, title_main,
+                          subtitle, author, rasterize=False):
+    """Draw the front-face content (titles, central figure, author).
+
+    Does NOT paint a sky background — the caller is responsible for that
+    so the same helper can be reused on top of either a per-face sky
+    (standalone) or a continuous wrap-around sky.
+    """
+    cx = x0 + w / 2.0
+    # Title block nudged slightly DOWN (was 0.910/0.840/0.778/0.754) so it
+    # sits a touch lower from the trim top for a more balanced, elegant feel.
+    T(ax, cx, y0 + h * 0.890, title_pre,
+      size=w * 2.55, color=INK_DEEP, style="italic")
+    T(ax, cx, y0 + h * 0.820, title_main,
+      size=w * 6.40, color=INK_DEEP, weight="bold")
+    hairline(ax, x0 + w * 0.32, x0 + w * 0.68, y0 + h * 0.758,
+             color=INK_DEEP, alpha=0.60)
+    T(ax, cx, y0 + h * 0.734, subtitle,
+      size=w * 1.65, color=INK_DEEP, style="italic")
+    # Central Calabi-Yau — slightly smaller than before for a more
+    # balanced front cover.
+    draw_calabi_yau_surface(ax, cx, y0 + h * 0.40, w * 0.34,
+                            tilt_deg=12.0, rasterize=rasterize)
+    # Author nudged slightly UP (was 0.100) so the name sits a little higher,
+    # decently above the trim and balancing the lowered title block.
+    T(ax, cx, y0 + h * 0.120, author,
+      size=w * 2.05, color=INK_DEEP, weight="bold")
 
 
-def lay_back(ax, x0, y0, w, h, *, blurb, rasterize=False):
-    cx = x0 + w/2.0
-    paint_sky(ax, x0, y0, w, h, seed=11)
-    T(ax, cx, y0+h*0.915, "Mathematical Foundations of Trustworthy AI",
-      size=w*1.75, color=INK_DEEP, style="italic")
-    hairline(ax, x0+w*0.22, x0+w*0.78, y0+h*0.888, color=INK_DEEP, alpha=0.45, lw=0.6)
-    draw_enneper_surface(ax, x0+w*0.65, y0+h*0.70, w*0.26,
+def _render_back_content(ax, x0, y0, w, h, *, blurb, rasterize=False):
+    """Draw the back-face content (title rule, Enneper, blurb, ISBN area)."""
+    cx = x0 + w / 2.0
+    # Full book name (title + subtitle) so the back cover matches the front
+    # cover, copyright page, and PDF metadata.
+    T(ax, cx, y0 + h * 0.928, "Mathematical Foundations of Trustworthy AI",
+      size=w * 1.75, color=INK_DEEP, style="italic")
+    T(ax, cx, y0 + h * 0.900, "Theory, Algorithms, and Engineering Principles",
+      size=w * 1.18, color=INK_DEEP, style="italic", alpha=0.85)
+    hairline(ax, x0 + w * 0.22, x0 + w * 0.78, y0 + h * 0.876,
+             color=INK_DEEP, alpha=0.45, lw=0.6)
+    draw_enneper_surface(ax, x0 + w * 0.65, y0 + h * 0.70, w * 0.26,
                          alpha_front=0.96, alpha_back=0.45, tilt_deg=8.0,
                          rasterize=rasterize)
     lines = _wrap(blurb, width=52)
     line_h = h * 0.0285
     start_y = y0 + h * 0.60
     for i, ln in enumerate(lines):
-        T(ax, cx, start_y - i*line_h, ln,
-          size=w*1.45, color=INK_DEEP, ha="center", va="top")
-    ax.add_patch(Rectangle((x0+w-BARCODE_W-0.30, y0+0.30), BARCODE_W, BARCODE_H,
+        T(ax, cx, start_y - i * line_h, ln,
+          size=w * 1.45, color=INK_DEEP, ha="center", va="top")
+    ax.add_patch(Rectangle((x0 + w - BARCODE_W - 0.30, y0 + 0.30),
+                           BARCODE_W, BARCODE_H,
                            facecolor="white", edgecolor="none", zorder=15))
+
+
+def _render_spine(ax, sx, y0, spine_w, trim_h, *,
+                  title_pre, title_main, author):
+    """Draw the spine text (US/UK convention: reads top-to-bottom).
+
+    Layout keeps the pre-title and main title close together as a single
+    visual block in the upper third of the spine, with the author near
+    the foot — no awkward floating gap between the two title lines.
+    All sizes scale with ``spine_w`` so the typography stays balanced
+    regardless of page count.
+    """
+    if spine_w < 0.35:
+        return
+    cs = sx + spine_w / 2.0
+    # (text, y-fraction along spine, size factor, weight, style)
+    layout = [
+        (title_pre,  0.800, 10.0, "bold", "italic"),
+        (title_main, 0.580, 14.5, "bold", "normal"),
+        (author,     0.140,  9.5, "bold", "normal"),
+    ]
+    for txt, yp, sz, wt, st in layout:
+        t = ax.text(cs, y0 + trim_h * yp, txt,
+                    ha="center", va="center",
+                    fontsize=spine_w * sz, color=INK_DEEP,
+                    fontweight=wt, fontstyle=st,
+                    family=SERIF, zorder=10)
+        t.set_rotation(270)
+        t.set_rotation_mode("anchor")
+
+
+def lay_front(ax, x0, y0, w, h, *, title_pre, title_main, subtitle, author,
+              seed=11, rasterize=False):
+    """Standalone front cover: per-face sky + shared front content."""
+    paint_sky(ax, x0, y0, w, h, seed=seed)
+    _render_front_content(ax, x0, y0, w, h,
+                          title_pre=title_pre, title_main=title_main,
+                          subtitle=subtitle, author=author,
+                          rasterize=rasterize)
+
+
+def lay_back(ax, x0, y0, w, h, *, blurb, seed=11, rasterize=False):
+    """Standalone back cover: per-face sky + shared back content."""
+    paint_sky(ax, x0, y0, w, h, seed=seed)
+    _render_back_content(ax, x0, y0, w, h, blurb=blurb, rasterize=rasterize)
 
 # -- PDF generation ---------------------------------------------------------
 
@@ -374,7 +463,7 @@ def make_front_cover(out_path, *, trim_w, trim_h, seed,
     fig, ax = _save_fig(out_path, trim_w, trim_h)
     lay_front(ax, 0, 0, trim_w, trim_h, title_pre=title_pre,
               title_main=title_main, subtitle=subtitle, author=author,
-              rasterize=rasterize)
+              seed=seed, rasterize=rasterize)
     fig.savefig(str(out_path), format="pdf", dpi=DPI,
                 facecolor="white", edgecolor="none")
     plt.close(fig)
@@ -384,7 +473,8 @@ def make_front_cover(out_path, *, trim_w, trim_h, seed,
 def make_back_cover(out_path, *, trim_w, trim_h, seed, blurb,
                     rasterize=False):
     fig, ax = _save_fig(out_path, trim_w, trim_h)
-    lay_back(ax, 0, 0, trim_w, trim_h, blurb=blurb, rasterize=rasterize)
+    lay_back(ax, 0, 0, trim_w, trim_h, blurb=blurb,
+             seed=seed, rasterize=rasterize)
     fig.savefig(str(out_path), format="pdf", dpi=DPI,
                 facecolor="white", edgecolor="none")
     plt.close(fig)
@@ -404,49 +494,18 @@ def make_print_cover(out_path, *, trim_w, trim_h, spine_w, bleed, seed,
 
     bx, sx, fx, y0 = bleed, bleed+trim_w, bleed+trim_w+spine_w, bleed
 
-    # Front face
-    cf = fx + trim_w/2.0
-    T(ax, cf, y0+trim_h*0.910, title_pre,
-      size=trim_w*2.55, color=INK_DEEP, style="italic")
-    T(ax, cf, y0+trim_h*0.840, title_main,
-      size=trim_w*6.40, color=INK_DEEP, weight="bold")
-    hairline(ax, fx+trim_w*0.32, fx+trim_w*0.68, y0+trim_h*0.778, color=INK_DEEP, alpha=0.60)
-    T(ax, cf, y0+trim_h*0.754, subtitle,
-      size=trim_w*1.65, color=INK_DEEP, style="italic")
-    draw_calabi_yau_surface(ax, cf, y0+trim_h*0.40, trim_w*0.40, tilt_deg=12.0,
-                            rasterize=rasterize)
-    T(ax, cf, y0+trim_h*0.075, author,
-      size=trim_w*2.05, color=INK_DEEP, weight="bold")
-
-    # Back face
-    cb = bx + trim_w/2.0
-    T(ax, cb, y0+trim_h*0.915, "Mathematical Foundations of Trustworthy AI",
-      size=trim_w*1.75, color=INK_DEEP, style="italic")
-    hairline(ax, bx+trim_w*0.22, bx+trim_w*0.78, y0+trim_h*0.888,
-             color=INK_DEEP, alpha=0.45, lw=0.6)
-    draw_enneper_surface(ax, bx+trim_w*0.65, y0+trim_h*0.70, trim_w*0.26,
-                         alpha_front=0.96, alpha_back=0.45, tilt_deg=8.0,
-                         rasterize=rasterize)
-    lines = _wrap(blurb, width=52)
-    for i, ln in enumerate(lines):
-        T(ax, cb, y0+trim_h*0.60 - i*trim_h*0.0285, ln,
-          size=trim_w*1.45, color=INK_DEEP, ha="center", va="top")
-    ax.add_patch(Rectangle((bx+trim_w-BARCODE_W-0.30, y0+0.30),
-                           BARCODE_W, BARCODE_H,
-                           facecolor="white", edgecolor="none", zorder=15))
-
-    # Spine (US/UK convention: reads top-to-bottom)
-    if spine_w >= 0.35:
-        cs = sx + spine_w/2.0
-        for txt, yp, sz, wt, st in [
-            ("Mathematical Foundations of", 0.785, 7.8, "normal", "italic"),
-            (title_main, 0.555, 13.5, "bold", "normal"),
-            (author, 0.215, 8.4, "bold", "normal"),
-        ]:
-            t = ax.text(cs, y0+trim_h*yp, txt, ha="center", va="center",
-                        fontsize=spine_w*sz, color=INK_DEEP, fontweight=wt,
-                        fontstyle=st, family=SERIF, zorder=10)
-            t.set_rotation(270); t.set_rotation_mode("anchor")
+    # Front, back, and spine all go through the shared renderers so the
+    # wrap-around is pixel-identical (modulo the continuous sky) to the
+    # standalone front/back PDFs.
+    _render_front_content(ax, fx, y0, trim_w, trim_h,
+                          title_pre=title_pre, title_main=title_main,
+                          subtitle=subtitle, author=author,
+                          rasterize=rasterize)
+    _render_back_content(ax, bx, y0, trim_w, trim_h,
+                         blurb=blurb, rasterize=rasterize)
+    _render_spine(ax, sx, y0, spine_w, trim_h,
+                  title_pre=title_pre, title_main=title_main,
+                  author=author)
 
     # Trim guides
     ax.add_patch(Rectangle((bleed, bleed), full_w-2*bleed, full_h-2*bleed,
@@ -484,13 +543,257 @@ def _filesize_str(path):
     if size < 1024**2: return f"{size/1024:.1f} KB"
     return f"{size/1024**2:.1f} MB"
 
+# -- PDF/X-1a compliant cover (IngramSpark) ---------------------------------
+
+def _ensure_pikepdf():
+    """Import pikepdf, installing it first if necessary."""
+    try:
+        import pikepdf
+        return pikepdf
+    except ImportError:
+        import subprocess, sys
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "pikepdf",
+             "--break-system-packages", "-q"])
+        import pikepdf
+        return pikepdf
+
+
+def _load_cmyk_icc():
+    """Load a real CMYK ICC profile from standard system paths.
+
+    Searches common locations on Windows, Linux, and macOS for a CMYK ICC
+    profile (Ghostscript, TeX Live, system colour directories).  Returns
+    ``(bytes, filename)`` so the profile can be embedded in the PDF
+    OutputIntent.
+
+    If no profile is found the function raises ``RuntimeError`` with
+    install instructions.
+    """
+    import glob, sys
+
+    candidates = []
+
+    if sys.platform == "win32":
+        # Ghostscript installs ICC profiles here (version varies)
+        candidates += sorted(glob.glob(
+            r"C:\Program Files\gs\*\iccprofiles\default_cmyk.icc"))
+        candidates += sorted(glob.glob(
+            r"C:\Program Files (x86)\gs\*\iccprofiles\default_cmyk.icc"))
+        # Windows system colour profile directory
+        candidates += sorted(glob.glob(
+            r"C:\Windows\System32\spool\drivers\color\*CMYK*.icc"))
+        candidates += sorted(glob.glob(
+            r"C:\Windows\System32\spool\drivers\color\*cmyk*.icc"))
+        # MiKTeX / TeX Live on Windows
+        candidates += sorted(glob.glob(
+            os.path.expandvars(
+                r"%LOCALAPPDATA%\Programs\MiKTeX\tex\generic\colorprofiles\*cmyk*.icc"
+            )))
+        candidates += sorted(glob.glob(
+            r"C:\texlive\*\texmf-dist\tex\generic\colorprofiles\FOGRA*.icc"))
+    else:
+        # Linux / macOS — Ghostscript
+        candidates += [
+            "/usr/share/color/icc/ghostscript/default_cmyk.icc",
+            "/usr/share/color/icc/ghostscript/ps_cmyk.icc",
+        ]
+        # TeX Live
+        candidates += sorted(glob.glob(
+            "/usr/share/texlive/texmf-dist/tex/generic/colorprofiles/*cmyk*.icc"
+        ))
+        candidates += sorted(glob.glob(
+            "/usr/share/texlive/texmf-dist/tex/generic/colorprofiles/FOGRA*.icc"
+        ))
+        candidates += sorted(glob.glob(
+            "/usr/share/color/icc/**/*cmyk*.icc", recursive=True))
+        # macOS Homebrew Ghostscript
+        candidates += sorted(glob.glob(
+            "/usr/local/share/ghostscript/*/iccprofiles/default_cmyk.icc"))
+        candidates += sorted(glob.glob(
+            "/opt/homebrew/share/ghostscript/*/iccprofiles/default_cmyk.icc"))
+
+    for p in candidates:
+        try:
+            data = Path(p).read_bytes()
+            # Quick sanity check: must have 'acsp' signature and CMYK space
+            if len(data) > 128 and data[36:40] == b"acsp" and data[16:20] == b"CMYK":
+                return data, Path(p).name
+        except OSError:
+            continue
+
+    raise RuntimeError(
+        "No CMYK ICC profile found on this system.\n"
+        "Install Ghostscript to get one:\n"
+        "  Windows : https://ghostscript.com  (the installer places ICC\n"
+        "            profiles under C:\\Program Files\\gs\\<ver>\\iccprofiles\\)\n"
+        "  Linux   : sudo apt install ghostscript\n"
+        "  macOS   : brew install ghostscript"
+    )
+
+
+def make_print_cover_compatible(out_path, *, trim_w, trim_h, spine_w, bleed,
+                                seed, title_pre, title_main, subtitle, author,
+                                blurb):
+    """Generate an IngramSpark PDF/X-1a:2001 compliant wrap-around cover.
+
+    Key differences from :func:`make_print_cover`:
+
+    * Fully rasterised at 300 DPI — no transparency, no un-embedded fonts.
+    * Converted to CMYK colour space (via Pillow).
+    * PDF built from scratch with pikepdf (proper Image XObject + FlateDecode).
+    * Proper ``TrimBox`` / ``BleedBox`` metadata.
+    * PDF/X-1a ``OutputIntent`` with a real system CMYK ICC profile.
+    * Improved spine typography: both title lines are balanced in size.
+    * No trim guides (clean for production).
+    """
+    import io, zlib
+    from PIL import Image
+
+    full_w = 2 * trim_w + spine_w + 2 * bleed
+    full_h = trim_h + 2 * bleed
+
+    # -- render the full cover with matplotlib (everything rasterised) ------
+    fig = plt.figure(figsize=(full_w, full_h), dpi=DPI)
+    ax  = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, full_w); ax.set_ylim(0, full_h)
+    ax.set_axis_off(); fig.patch.set_facecolor("white")
+
+    paint_sky(ax, 0, 0, full_w, full_h, seed=seed, res_x=1600)
+
+    bx, sx, fx, y0 = bleed, bleed + trim_w, bleed + trim_w + spine_w, bleed
+
+    # Front, back, and spine all go through the same shared renderers as
+    # the raw / print-ready covers, so the PDF/X-1a output is visually
+    # identical to the rest of the wrap-around outputs.
+    _render_front_content(ax, fx, y0, trim_w, trim_h,
+                          title_pre=title_pre, title_main=title_main,
+                          subtitle=subtitle, author=author,
+                          rasterize=True)
+    _render_back_content(ax, bx, y0, trim_w, trim_h,
+                         blurb=blurb, rasterize=True)
+    _render_spine(ax, sx, y0, spine_w, trim_h,
+                  title_pre=title_pre, title_main=title_main,
+                  author=author)
+
+    # (no trim guides — clean production file)
+
+    # -- rasterise to in-memory PNG -----------------------------------------
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=DPI,
+                facecolor="white", edgecolor="none")
+    buf.seek(0)
+    plt.close(fig)
+
+    # -- convert RGB → CMYK via ICC colour management -------------------------
+    #   Pillow's naive .convert("CMYK") produces washed-out colours because it
+    #   uses a simple arithmetic transform.  Instead we use ImageCms with real
+    #   ICC profiles (sRGB → CMYK) and a perceptual rendering intent to keep
+    #   the cover vivid and true to the on-screen appearance.
+    from PIL import ImageCms
+    img_rgb = Image.open(buf).convert("RGB")
+    icc_data, icc_name = _load_cmyk_icc()
+
+    srgb_profile = ImageCms.createProfile("sRGB")
+    cmyk_profile = ImageCms.ImageCmsProfile(io.BytesIO(icc_data))
+    transform = ImageCms.buildTransform(
+        srgb_profile, cmyk_profile, "RGB", "CMYK",
+        renderingIntent=ImageCms.Intent.PERCEPTUAL,
+    )
+    img_cmyk = ImageCms.applyTransform(img_rgb, transform)
+    w_px, h_px = img_cmyk.size
+
+    # -- build PDF from scratch with pikepdf --------------------------------
+    #    (avoids Pillow's limited PDF writer which causes OOM in Acrobat)
+    pikepdf = _ensure_pikepdf()
+    pdf = pikepdf.Pdf.new()
+
+    # Compress the raw CMYK raster with zlib (FlateDecode)
+    raw = img_cmyk.tobytes()
+    compressed = zlib.compress(raw, 6)
+
+    # Create the Image XObject
+    img_stream = pikepdf.Stream(pdf, compressed)
+    img_stream[pikepdf.Name("/Type")]             = pikepdf.Name("/XObject")
+    img_stream[pikepdf.Name("/Subtype")]          = pikepdf.Name("/Image")
+    img_stream[pikepdf.Name("/Width")]            = w_px
+    img_stream[pikepdf.Name("/Height")]           = h_px
+    img_stream[pikepdf.Name("/ColorSpace")]       = pikepdf.Name("/DeviceCMYK")
+    img_stream[pikepdf.Name("/BitsPerComponent")] = 8
+    img_stream[pikepdf.Name("/Filter")]           = pikepdf.Name("/FlateDecode")
+
+    # Page dimensions in PDF points (72 pt/inch)
+    w_pt = full_w * 72.0
+    h_pt = full_h * 72.0
+    b_pt = bleed * 72.0
+
+    # Content stream: draw the image scaled to the full page
+    content = f"q {w_pt:.4f} 0 0 {h_pt:.4f} 0 0 cm /Im0 Do Q"
+
+    # Create page — use add_blank_page then populate it
+    pdf.add_blank_page(page_size=(w_pt, h_pt))
+    page = pdf.pages[0]
+    page[pikepdf.Name("/MediaBox")] = pikepdf.Array([0, 0, w_pt, h_pt])
+    page[pikepdf.Name("/BleedBox")] = pikepdf.Array([0, 0, w_pt, h_pt])
+    page[pikepdf.Name("/TrimBox")]  = pikepdf.Array([b_pt, b_pt,
+                                                      w_pt - b_pt,
+                                                      h_pt - b_pt])
+    page[pikepdf.Name("/Resources")] = pikepdf.Dictionary({
+        "/XObject": pikepdf.Dictionary({
+            "/Im0": img_stream,
+        }),
+    })
+    page[pikepdf.Name("/Contents")] = pikepdf.Stream(
+        pdf, content.encode("ascii"))
+
+    # -- embed the same CMYK ICC profile in the OutputIntent -----------------
+    #    (icc_data and icc_name were loaded earlier for the colour transform)
+    icc_stream = pikepdf.Stream(pdf, icc_data)
+    icc_stream[pikepdf.Name("/N")] = 4
+
+    pdf.Root[pikepdf.Name("/OutputIntents")] = pikepdf.Array([
+        pikepdf.Dictionary({
+            "/Type":                      pikepdf.Name("/OutputIntent"),
+            "/S":                         pikepdf.Name("/GTS_PDFX"),
+            "/OutputConditionIdentifier": pikepdf.String("CGATS TR 001"),
+            "/RegistryName":              pikepdf.String("http://www.color.org"),
+            "/Info":                      pikepdf.String(icc_name),
+            "/DestOutputProfile":         icc_stream,
+        })
+    ])
+
+    # PDF/X-1a Info-dict entries
+    if pikepdf.Name("/Info") not in pdf.trailer:
+        pdf.trailer[pikepdf.Name("/Info")] = pdf.make_indirect(
+            pikepdf.Dictionary())
+    info = pdf.trailer[pikepdf.Name("/Info")]
+    info[pikepdf.Name("/GTS_PDFXVersion")]     = pikepdf.String(
+        "PDF/X-1a:2001")
+    info[pikepdf.Name("/GTS_PDFXConformance")] = pikepdf.String(
+        "PDF/X-1a:2001")
+    info[pikepdf.Name("/Trapped")]             = pikepdf.Name("/False")
+    info[pikepdf.Name("/Title")]               = pikepdf.String(
+        "Mathematical Foundations of Trustworthy AI: "
+        "Theory, Algorithms, and Engineering Principles")
+
+    pdf.save(str(out_path))
+    pdf.close()
+
+    print(f"  -> {Path(out_path).name}  (PDF/X-1a:2001, CMYK, "
+          f"{full_w:.3f}\" x {full_h:.3f}\", spine {spine_w:.3f}\","
+          f" ICC: {icc_name})")
+
+
 # -- Driver -----------------------------------------------------------------
 
 def main():
     p = argparse.ArgumentParser(
         description="Generate covers for 'Mathematical Foundations of Trustworthy AI'.")
-    p.add_argument("--trim", nargs=2, type=float, default=[7.50, 9.25], metavar=("W","H"))
-    p.add_argument("--pages", type=int, default=520)
+    p.add_argument("--trim", nargs=2, type=float, default=[7.0, 10.0], metavar=("W","H"),
+                   help="Trim size in inches (default: 7 x 10, matching the book interior).")
+    p.add_argument("--pages", type=int, default=300,
+                   help="Interior page count, used only to size the wrap-around spine "
+                        "(IngramSpark recomputes the final spine from page count + paper stock).")
     p.add_argument("--paper-thickness", type=float, default=0.00225)
     p.add_argument("--bleed", type=float, default=0.125)
     p.add_argument("--seed", type=int, default=11)
@@ -570,6 +873,13 @@ def main():
             cmp_sz = pr[key].stat().st_size
             ratio = f"  ({raw_sz/cmp_sz:.1f}x)" if cmp_sz else ""
             print(f"    {pr[key].name:28s}  {_filesize_str(pr[key])}{ratio}")
+
+    # -- IngramSpark PDF/X-1a compliant cover --
+    if not args.raw:
+        print("\n  Generating IngramSpark PDF/X-1a compatible cover...")
+        compat = out / "print_cover_compatible.pdf"
+        make_print_cover_compatible(compat, **print_kw)
+        print(f"    {compat.name:28s}  {_filesize_str(compat)}")
 
     print("\nDone.")
 
